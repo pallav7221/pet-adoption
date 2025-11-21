@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   getPets,
   createPet,
@@ -17,6 +17,18 @@ const AdminDashboard = () => {
   const [applications, setApplications] = useState([]);
   const [stats, setStats] = useState({ pets: {}, applications: {} });
   const [loading, setLoading] = useState(true);
+  // Infinite scroll state for admin lists
+  const [petsPage, setPetsPage] = useState(1);
+  const [petsLimit] = useState(20);
+  const [petsTotalPages, setPetsTotalPages] = useState(1);
+  const [petsLoadingMore, setPetsLoadingMore] = useState(false);
+  const petsLoaderRef = useRef(null);
+
+  const [appsPage, setAppsPage] = useState(1);
+  const [appsLimit] = useState(20);
+  const [appsTotalPages, setAppsTotalPages] = useState(1);
+  const [appsLoadingMore, setAppsLoadingMore] = useState(false);
+  const appsLoaderRef = useRef(null);
   const [showPetForm, setShowPetForm] = useState(false);
   const [editingPet, setEditingPet] = useState(null);
   const [petFormData, setPetFormData] = useState({
@@ -38,6 +50,119 @@ const AdminDashboard = () => {
     fetchData();
   }, [activeTab]);
 
+  // When switching to pets tab reset paging
+  useEffect(() => {
+    if (activeTab === 'pets') {
+      setPets([]);
+      setPetsPage(1);
+      setPetsTotalPages(1);
+    }
+    if (activeTab === 'applications') {
+      setApplications([]);
+      setAppsPage(1);
+      setAppsTotalPages(1);
+    }
+  }, [activeTab]);
+
+  // Fetch pets pages for admin (infinite scroll)
+  useEffect(() => {
+    const fetchPetsPage = async () => {
+      try {
+        if (petsPage === 1) setLoading(true);
+        else setPetsLoadingMore(true);
+        console.log('[Admin] fetchPetsPage start', { petsPage });
+
+        const { data } = await getPets({ status: '', page: petsPage, limit: petsLimit });
+        const items = data.pets || data.docs || data.data || [];
+        const pages = data.pages || data.totalPages || 1;
+
+        console.log('[Admin] fetchPetsPage response', { itemsLength: items.length, pages });
+
+        setPetsTotalPages(pages);
+        if (petsPage === 1) setPets(items);
+        else setPets((prev) => [...prev, ...items]);
+      } catch (err) {
+        console.error('Error fetching pets page:', err);
+      } finally {
+        setLoading(false);
+        setPetsLoadingMore(false);
+      }
+    };
+
+    if (activeTab === 'pets') fetchPetsPage();
+  }, [petsPage, activeTab]);
+
+  // Fetch applications pages for admin (infinite scroll)
+  useEffect(() => {
+    const fetchAppsPage = async () => {
+      try {
+        if (appsPage === 1) setLoading(true);
+        else setAppsLoadingMore(true);
+
+        const { data } = await getAllApplications({ page: appsPage, limit: appsLimit });
+        const items = data.applications || data.docs || data.data || [];
+        const pages = data.pages || data.totalPages || 1;
+
+        setAppsTotalPages(pages);
+        if (appsPage === 1) setApplications(items);
+        else setApplications((prev) => [...prev, ...items]);
+      } catch (err) {
+        console.error('Error fetching applications page:', err);
+      } finally {
+        setLoading(false);
+        setAppsLoadingMore(false);
+      }
+    };
+
+    if (activeTab === 'applications') fetchAppsPage();
+  }, [appsPage, activeTab]);
+
+  // IntersectionObserver for pets — re-run when pets list or paging state changes
+  useEffect(() => {
+    const node = petsLoaderRef.current;
+    if (!node || activeTab !== 'pets') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        console.log('[Admin] pets observer entry', { isIntersecting: first.isIntersecting, petsPage, petsTotalPages, petsLoadingMore });
+        if (first.isIntersecting && !petsLoadingMore && petsPage < petsTotalPages) {
+          console.log('[Admin] pets observer triggering next page');
+          setPetsPage((p) => p + 1);
+        }
+      },
+      { root: null, rootMargin: '200px', threshold: 0 }
+    );
+
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }, [pets.length, petsLoadingMore, petsPage, petsTotalPages, activeTab]);
+
+  // IntersectionObserver for applications — re-run when applications list or paging state changes
+  useEffect(() => {
+    const node = appsLoaderRef.current;
+    if (!node || activeTab !== 'applications') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        console.log('[Admin] apps observer entry', { isIntersecting: first.isIntersecting, appsPage, appsTotalPages, appsLoadingMore });
+        if (first.isIntersecting && !appsLoadingMore && appsPage < appsTotalPages) {
+          console.log('[Admin] apps observer triggering next page');
+          setAppsPage((p) => p + 1);
+        }
+      },
+      { root: null, rootMargin: '200px', threshold: 0 }
+    );
+
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }, [applications.length, appsLoadingMore, appsPage, appsTotalPages, activeTab]);
+
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -50,12 +175,6 @@ const AdminDashboard = () => {
           pets: petStatsRes.data,
           applications: appStatsRes.data,
         });
-      } else if (activeTab === 'pets') {
-        const { data } = await getPets({ status: '', limit: 100 });
-        setPets(data.pets);
-      } else if (activeTab === 'applications') {
-        const { data } = await getAllApplications({ limit: 100 });
-        setApplications(data.applications);
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -215,6 +334,9 @@ const AdminDashboard = () => {
                     <h3>Rejected</h3>
                     <p className="stat-number">{stats.applications.rejected || 0}</p>
                   </div>
+                </div>
+                <div ref={petsLoaderRef} className="loader" style={{ minHeight: '20px' }}>
+                  {petsLoadingMore && <div className="loading">Loading more pets...</div>}
                 </div>
               </div>
             )}
@@ -453,6 +575,9 @@ const AdminDashboard = () => {
                       ))}
                     </tbody>
                   </table>
+                </div>
+                <div ref={appsLoaderRef} className="loader" style={{ minHeight: '20px' }}>
+                  {appsLoadingMore && <div className="loading">Loading more applications...</div>}
                 </div>
               </div>
             )}

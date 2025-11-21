@@ -32,7 +32,7 @@ export const getPetStats = () => api.get('/pets/stats/overview');
 
 // Application APIs
 export const createApplication = (applicationData) => api.post('/applications', applicationData);
-export const getMyApplications = () => api.get('/applications/my-applications');
+export const getMyApplications = (params) => api.get('/applications/my-applications', { params });
 export const getAllApplications = (params) => api.get('/applications', { params });
 export const getApplicationById = (id) => api.get(`/applications/${id}`);
 export const updateApplicationStatus = (id, statusData) => api.put(`/applications/${id}/status`, statusData);

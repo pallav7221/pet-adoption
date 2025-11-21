@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { getMyApplications, deleteApplication } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -7,21 +7,74 @@ import './UserDashboard.css';
 const UserDashboard = () => {
   const { user } = useAuth();
   const [applications, setApplications] = useState([]);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(5);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loaderRef = useRef(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     fetchApplications();
-  }, []);
+  }, [page, limit]);
+
+  // IntersectionObserver for infinite scroll
+  useEffect(() => {
+    const node = loaderRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first.isIntersecting && !loadingMore && !loading) {
+          setPage((p) => (p < totalPages ? p + 1 : p));
+        }
+      },
+      { root: null, rootMargin: '200px', threshold: 0 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loaderRef.current, loadingMore, loading, totalPages]);
 
   const fetchApplications = async () => {
     try {
-      const { data } = await getMyApplications();
-      setApplications(data);
+      if (page === 1) setLoading(true);
+      else setLoadingMore(true);
+
+      const res = await getMyApplications({ page, limit });
+      const payload = res.data;
+
+      // Support different response shapes and extract apps and pages
+      let apps = [];
+      let pages = 1;
+
+      if (Array.isArray(payload)) {
+        apps = payload;
+        pages = 1;
+      } else if (Array.isArray(payload.applications)) {
+        apps = payload.applications;
+        pages = payload.totalPages || payload.pages || 1;
+      } else if (Array.isArray(payload.docs)) {
+        apps = payload.docs;
+        pages = payload.totalPages || payload.pages || 1;
+      } else if (Array.isArray(payload.data)) {
+        apps = payload.data;
+        pages = payload.totalPages || payload.pages || 1;
+      }
+
+      setTotalPages(pages);
+
+      if (page === 1) setApplications(apps);
+      else setApplications((prev) => [...prev, ...apps]);
+
       setLoading(false);
+      setLoadingMore(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to fetch applications');
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
@@ -97,8 +150,9 @@ const UserDashboard = () => {
                 </Link>
               </div>
             ) : (
-              <div className="applications-list">
-                {applications.map((application) => (
+              <>
+                <div className="applications-list">
+                  {applications.map((application) => (
                   <div key={application._id} className="application-card">
                     <div className="application-pet-info">
                       <img
@@ -158,7 +212,11 @@ const UserDashboard = () => {
                     </div>
                   </div>
                 ))}
-              </div>
+                </div>
+                <div ref={loaderRef} className="loader">
+                  {loadingMore && <div className="loading">Loading more...</div>}
+                </div>
+              </>
             )}
           </div>
         </div>

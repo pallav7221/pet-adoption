@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { getPets } from '../utils/api';
 import './Home.css';
@@ -9,6 +9,8 @@ const Home = () => {
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loaderRef = useRef(null);
   const [filters, setFilters] = useState({
     search: '',
     species: '',
@@ -22,24 +24,33 @@ const Home = () => {
 
   const fetchPets = async () => {
     try {
-      setLoading(true);
+      if (page === 1) setLoading(true);
+      else setLoadingMore(true);
+
       const params = {
         page,
-        limit: 12,
+        limit: 5,
         ...filters,
       };
       // Remove empty filters
       Object.keys(params).forEach(key => {
         if (params[key] === '') delete params[key];
       });
-      
+
       const { data } = await getPets(params);
-      setPets(data.pets);
-      setTotalPages(data.pages);
+      const items = data.pets || data.docs || data.data || [];
+      const pages = data.pages || data.totalPages || 1;
+
+      setTotalPages(pages);
+      if (page === 1) setPets(items);
+      else setPets((prev) => [...prev, ...items]);
+
       setLoading(false);
+      setLoadingMore(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to fetch pets');
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
@@ -58,6 +69,25 @@ const Home = () => {
   if (loading && pets.length === 0) {
     return <div className="loading">Loading pets...</div>;
   }
+
+  // IntersectionObserver for infinite scroll
+  useEffect(() => {
+    const node = loaderRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first.isIntersecting && !loadingMore && page < totalPages) {
+          setPage((p) => p + 1);
+        }
+      },
+      { root: null, rootMargin: '200px', threshold: 0 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loaderRef.current, loadingMore, loading, page, totalPages]);
 
   return (
     <div className="home">
@@ -128,7 +158,7 @@ const Home = () => {
           {pets.length === 0 ? (
             <div className="no-pets">No pets found matching your criteria</div>
           ) : (
-            pets.map((pet) => (
+              pets.map((pet) => (
               <div key={pet._id} className="pet-card">
                 <img src={pet.image} alt={pet.name} className="pet-image" />
                 <div className="pet-info">
@@ -148,28 +178,9 @@ const Home = () => {
           )}
         </div>
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="pagination">
-            <button
-              onClick={() => setPage(prev => Math.max(prev - 1, 1))}
-              disabled={page === 1}
-              className="btn btn-page"
-            >
-              Previous
-            </button>
-            <span className="page-info">
-              Page {page} of {totalPages}
-            </span>
-            <button
-              onClick={() => setPage(prev => Math.min(prev + 1, totalPages))}
-              disabled={page === totalPages}
-              className="btn btn-page"
-            >
-              Next
-            </button>
-          </div>
-        )}
+        <div ref={loaderRef} className="loader">
+          {loadingMore && <div className="loading">Loading more pets...</div>}
+        </div>
       </div>
     </div>
   );
